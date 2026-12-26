@@ -1,0 +1,115 @@
+@startuml
+!include <C4/C4_Container>
+
+title Кинобездна: диаграмма контейнеров (To-Be)
+
+top to bottom direction
+skinparam linetype polyline
+skinparam nodesep 60
+skinparam ranksep 110
+
+Person(viewer, "Зритель", "Смотрит фильмы по единой подписке")
+
+System_Boundary(cinema, "Кинобездна") {
+
+  Boundary(clients, "Клиенты") {
+    Container(web, "Web App", "Web", "Интерфейс для ноутбуков")
+    Container(mobile, "Mobile App", "iOS, Android", "Интерфейс для мобильных устройств")
+    Container(tv, "Smart TV App", "Smart TV", "Интерфейс для телевизоров")
+  }
+
+  Boundary(edge, "Единая точка входа") {
+    Container(gateway, "API Gateway", "Kong", "Маршрутизация, JWT/OAuth2, rate limiting, балансировка")
+    Boundary(bffs, "BFF: по одному на клиент") {
+      Container(bffWeb, "BFF Web", "Go, REST", "Агрегирует данные для Web")
+      Container(bffMobile, "BFF Mobile", "Go, REST", "Агрегирует данные для мобильных")
+      Container(bffTv, "BFF TV", "Go, REST", "Агрегирует данные для Smart TV")
+    }
+  }
+
+  Boundary(users, "Домен: Пользователи") {
+    Container(userSvc, "User Service", "Go, REST", "Аутентификация, профили, избранное")
+    ContainerDb(userDb, "Users DB", "PostgreSQL", "Пользователи, избранное")
+  }
+
+  Boundary(catalog, "Домен: Каталог фильмов") {
+    Container(movieSvc, "Movies Service", "Go, REST", "Метаданные: жанры, актёры, оценки")
+    ContainerDb(movieDb, "Movies DB", "PostgreSQL", "Фильмы, жанры, актёры, оценки")
+  }
+
+  Boundary(content, "Домен: Контент") {
+    Container(contentSvc, "Content Service", "Go, REST", "Видео, внешние источники, история просмотров")
+    ContainerDb(contentDb, "Content DB", "PostgreSQL", "Видео, источники, просмотры")
+  }
+
+  Boundary(billing, "Домен: Подписки и скидки") {
+    Container(subSvc, "Subscription Service", "Go, REST", "Тарифы, подписки, скидки, лояльность")
+    ContainerDb(subDb, "Subscriptions DB", "PostgreSQL", "Подписки, скидки")
+  }
+
+  Boundary(payments, "Домен: Платежи") {
+    Container(paySvc, "Payment Service", "Go, REST", "Проведение и возврат платежей")
+    ContainerDb(payDb, "Payments DB", "PostgreSQL", "Платежи")
+  }
+
+  Boundary(recs, "Домен: Рекомендации") {
+    Container(recSvc, "Recommendation Service", "Go, REST", "ACL (Adapter) к внешней системе, кэш подборок")
+    ContainerDb(recDb, "Recommendations DB", "PostgreSQL", "Подборки")
+  }
+
+  Boundary(integration, "Интеграция") {
+    Container(eventSvc, "Events Service", "Go, REST", "API /api/events/*: публикует и читает события")
+    ContainerQueue(kafka, "Kafka", "Apache Kafka", "movie-events, user-events, payment-events")
+  }
+}
+
+System_Ext(recSys, "Рекомендательная система", "Сторонние подборки фильмов")
+System_Ext(sources, "Источники контента", "Онлайн-кинотеатры и открытые источники")
+System_Ext(partners, "Партнёры", "Системы лояльности и маркетплейсы")
+System_Ext(paySys, "Платёжные системы", "Обработка транзакций")
+
+Rel_D(viewer, web, "Использует")
+Rel_D(viewer, mobile, "Использует")
+Rel_D(viewer, tv, "Использует")
+
+Rel_D(web, gateway, "Запросы", "HTTPS/REST")
+Rel_D(mobile, gateway, "Запросы", "HTTPS/REST")
+Rel_D(tv, gateway, "Запросы", "HTTPS/REST")
+
+Rel_D(gateway, bffWeb, "Маршрутизирует", "REST")
+Rel_D(gateway, bffMobile, "Маршрутизирует", "REST")
+Rel_D(gateway, bffTv, "Маршрутизирует", "REST")
+Rel(gateway, eventSvc, "/api/events/*", "REST")
+
+' Каждый из трёх BFF вызывает эти сервисы, поэтому связи показаны от всей группы
+Rel_D(bffs, userSvc, "Профиль", "REST")
+Rel_D(bffs, movieSvc, "Каталог", "REST")
+Rel_D(bffs, contentSvc, "Просмотр", "REST")
+Rel_D(bffs, subSvc, "Подписка", "REST")
+Rel_D(bffs, paySvc, "Оплата", "REST")
+Rel_D(bffs, recSvc, "Подборки", "REST")
+
+Rel_D(userSvc, userDb, "Читает и пишет", "SQL")
+Rel_D(movieSvc, movieDb, "Читает и пишет", "SQL")
+Rel_D(contentSvc, contentDb, "Читает и пишет", "SQL")
+Rel_D(subSvc, subDb, "Читает и пишет", "SQL")
+Rel_D(paySvc, payDb, "Читает и пишет", "SQL")
+Rel_D(recSvc, recDb, "Читает и пишет", "SQL")
+
+Rel(contentSvc, subSvc, "Проверяет доступ", "REST")
+
+Rel_D(userSvc, kafka, "Публикует user-events", "Kafka")
+Rel_D(movieSvc, kafka, "Публикует movie-events", "Kafka")
+Rel_D(contentSvc, kafka, "Публикует movie-events (просмотры)", "Kafka")
+Rel_D(paySvc, kafka, "Публикует payment-events, читает отказы активации", "Kafka")
+Rel_D(subSvc, kafka, "Читает payment-events, публикует результат активации", "Kafka")
+Rel_D(recSvc, kafka, "Читает movie-events и user-events", "Kafka")
+Rel(eventSvc, kafka, "Публикует и читает", "Kafka")
+
+Rel_D(recSvc, recSys, "Асинхронно передаёт активность, получает подборки")
+Rel_D(contentSvc, sources, "Получает контент", "HTTPS/REST")
+Rel_D(subSvc, partners, "Скидки, бонусы, продажи подписок", "HTTPS/REST")
+Rel_D(paySvc, paySys, "Проводит и возвращает платежи", "HTTPS")
+
+SHOW_LEGEND()
+@enduml
