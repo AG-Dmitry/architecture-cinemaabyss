@@ -1,0 +1,21 @@
+{
+  "name": "cinemaabyss-events-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Events service (Kafka producer and consumer MVP) for CinemaAbyss",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "~5.9"
+  }
+}
